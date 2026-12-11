@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=QR-Bridge
+GenericName=Link to QR code
+Comment=Show the copied link as a QR code to scan with your phone
+Exec=qr-bridge
+TryExec=qr-bridge
+Icon=qr-bridge
+Terminal=false
+Categories=Utility;
+Keywords=QR;link;URL;phone;
+StartupNotify=false
+Actions=ShowQR;Settings;
+
+[Desktop Action ShowQR]
+Name=Show QR for copied link
+Exec=qr-bridge --trigger
+
+[Desktop Action Settings]
+Name=Settings
+Exec=qr-bridge --settings

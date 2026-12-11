@@ -1,0 +1,87 @@
+[workspace]
+members = [".", "tools/qb-release"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/DanonekTM/QR-Bridge"
+
+[package]
+name = "qr-bridge"
+description = "Turn a copied URL into a locally generated QR code with a global shortcut"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+authors = ["danonek.dev"]
+default-run = "qr-bridge"
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
+directories = "6.0.0"
+ed25519-dalek = "3.0.0"
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "accesskit", "wayland", "x11"] }
+global-hotkey = "0.11.0"
+interprocess = "2.4.11"
+qrcode = { version = "0.15.0", default-features = false }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+semver = "1.0.28"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+toml = "1.2.3"
+tray-icon = "0.28.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+url = "2.5.9"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+gtk = "0.19.0"
+x11rb = { version = "0.13.2", features = ["randr"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_Registry", "Win32_UI_Accessibility"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent", "NSScreen", "NSGraphics", "NSWorkspace", "NSAccessibility"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "NSArray"] }
+objc2 = "0.6.5"
+
+[dev-dependencies]
+rqrr = "0.11.0"
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# ---- Linux packaging (cargo-deb / cargo-generate-rpm) ----
+[package.metadata.deb]
+maintainer = "danonek.dev"
+section = "utils"
+priority = "optional"
+depends = "$auto, libayatana-appindicator3-1 | libappindicator3-1"
+extended-description = "QR-Bridge turns a copied http(s) URL into a QR code on screen when you press a global shortcut. Everything happens locally."
+assets = [
+    ["target/release/qr-bridge", "usr/bin/", "755"],
+    ["packaging/linux/io.github.danonektm.QRBridge.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.svg", "usr/share/icons/hicolor/scalable/apps/qr-bridge.svg", "644"],
+    ["LICENSE", "usr/share/doc/qr-bridge/LICENSE", "644"],
+    ["README.md", "usr/share/doc/qr-bridge/README.md", "644"],
+]
+
+[package.metadata.generate-rpm]
+vendor = "danonek.dev"
+assets = [
+    { source = "target/release/qr-bridge", dest = "/usr/bin/qr-bridge", mode = "755" },
+    { source = "packaging/linux/io.github.danonektm.QRBridge.desktop", dest = "/usr/share/applications/io.github.danonektm.QRBridge.desktop", mode = "644" },
+    { source = "assets/icon.svg", dest = "/usr/share/icons/hicolor/scalable/apps/qr-bridge.svg", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/doc/qr-bridge/LICENSE", mode = "644", doc = true },
+]
+[package.metadata.generate-rpm.requires]
+gtk3 = "*"
+libayatana-appindicator-gtk3 = "*"

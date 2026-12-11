@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
+        with:
+          toolchain: stable
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  check:
+    name: clippy + test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libxkbcommon-dev libwayland-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        shell: bash
+        run: cargo test --workspace --locked 2>&1 | tee test.log
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### clippy + test (${{ matrix.os }})"
+            echo "- Toolchain: \`$(rustc -V)\`"
+            if [ -f test.log ]; then
+              # one line per test binary; sum them for the headline
+              grep -h '^test result:' test.log | awk '{p+=$4; f+=$6; i+=$8} END {printf "- Tests: **%d passed**, %d failed, %d ignored\n", p, f, i}'
+              fails=$(grep -E '^test .* FAILED$' test.log | sed 's/^test /- ❌ `/; s/ \.\.\. FAILED$/`/' || true)
+              if [ -n "$fails" ]; then printf '\nFailed tests:\n%s\n' "$fails"; fi
+            else
+              echo "- Tests did not run (build or clippy failed)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
+        with: { toolchain: "1.95" }
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libxkbcommon-dev libwayland-dev
+      - run: cargo check --workspace --locked
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+
+  summary:
+    if: always()
+    needs: [fmt, check, msrv, deny]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run summary
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title }}
+        run: |
+          {
+            echo "## CI summary"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Ref | \`${{ github.ref_name }}\` (${{ github.event_name }}) |"
+            echo "| Commit | [\`${GITHUB_SHA::7}\`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}) $(printf '%s' "$COMMIT_MSG" | head -n1 | tr '|' '/') |"
+            echo "| Actor | @${{ github.actor }} |"
+            echo
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(if .value.result == "success" then "✅" elif .value.result == "skipped" then "⏭️" else "❌" end) \(.value.result) |"'
+            echo
+            echo "Per-OS test counts are in each **clippy + test** job's summary below."
+          } >> "$GITHUB_STEP_SUMMARY"
+          # fail the summary job too, so it can be used as a single required check
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")' > /dev/null

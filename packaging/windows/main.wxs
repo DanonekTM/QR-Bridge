@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI (WiX Toolset v3, built with cargo-wix; see CONTRIBUTING.md for the command).
+  Per-user install: no administrator rights needed.
+-->
+<?if $(sys.BUILDARCH) = x64 or $(sys.BUILDARCH) = arm64 ?>
+  <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?else ?>
+  <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
+<?endif ?>
+<!-- Branding: keep in sync with src/brand.rs. A rebrand also needs a new UpgradeCode GUID. -->
+<?define Name = "QR-Bridge" ?>
+<?define Bin = "qr-bridge" ?>
+<!-- Shown as "Publisher" in Windows Settings > Apps. -->
+<?define Publisher = "danonek.dev" ?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="$(var.Name)" UpgradeCode="6F0C5A3E-8B1D-4C2A-9E57-2B4D7A1C9E30"
+           Manufacturer="$(var.Publisher)" Language="1033" Codepage="1252" Version="$(var.Version)">
+    <Package Id="*" InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
+             Description="$(var.Name) $(var.Version)" Platform="$(sys.BUILDARCH)" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of $(var.Name) is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon" SourceFile="packaging\windows\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="APPLICATIONFOLDER" Name="$(var.Name)" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="APPLICATIONFOLDER">
+      <!-- Fixed GUIDs: per-user components need a registry key path, so WiX cannot generate them. Never change these. -->
+      <Component Id="MainExe" Guid="9B8BD399-85F2-4744-8FD0-DE338C453A34">
+        <File Id="AppExe" Name="$(var.Bin).exe" Source="$(var.CargoTargetBinDir)\$(var.Bin).exe" KeyPath="no" />
+        <File Id="LicenseFile" Name="LICENSE.txt" Source="LICENSE" />
+        <RegistryValue Root="HKCU" Key="Software\$(var.Name)" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RemoveAppFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="D5466371-A7D9-4821-B6F4-96C73E6D4845">
+        <Shortcut Id="AppShortcut" Name="$(var.Name)" Description="Show the copied link as a QR code"
+                  Target="[APPLICATIONFOLDER]$(var.Bin).exe" WorkingDirectory="APPLICATIONFOLDER" Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\$(var.Name)" Name="shortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Uninstall: remove the launch-at-login Run entry (only if the app created it). -->
+    <CustomAction Id="DisableAutostart" FileKey="AppExe" ExeCommand="--disable-autostart"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="DisableAutostart" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+
+    <Feature Id="Main" Title="$(var.Name)" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Product>
+</Wix>
