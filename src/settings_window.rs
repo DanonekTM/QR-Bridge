@@ -138,7 +138,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
             ui.label(name);
             match st {
                 Status::Available => ui.label("Available"),
-                Status::Limited(why) => ui.add(egui::Label::new(format!("Limited: {why}")).wrap()),
+                Status::Limited(why) => ui.add(egui::Label::new(format!("Potentially limited: {why}")).wrap()),
                 Status::Unavailable(why) => ui.add(egui::Label::new(format!("Unavailable: {why}")).wrap()),
             };
             ui.end_row();

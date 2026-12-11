@@ -57,15 +57,22 @@ mod imp {
     use x11rb::protocol::xproto::ConnectionExt as _;
 
     pub fn cursor_monitor() -> Option<MonitorArea> {
-        if crate::platform::Session::detect() == crate::platform::Session::Wayland {
-            return None; // XWayland pointer coordinates are not reliable
+        use crate::platform::Session;
+        let session = Session::detect();
+        if session == Session::Wayland {
+            return None;
         }
         let (conn, screen) = x11rb::connect(None).ok()?;
         let root = conn.setup().roots.get(screen)?.root;
-        let p = conn.query_pointer(root).ok()?.reply().ok()?;
         let mons = conn.randr_get_monitors(root, true).ok()?.reply().ok()?;
         let rects: Vec<_> = mons.monitors.iter().map(|m| (m.x as f64, m.y as f64, m.width as f64, m.height as f64)).collect();
-        let i = monitor_at(&rects, p.root_x as f64, p.root_y as f64)?;
+        let i = if session == Session::XWayland {
+            // XWayland only sees the pointer over X11 windows, so use the primary monitor.
+            mons.monitors.iter().position(|m| m.primary).unwrap_or(0).min(rects.len().checked_sub(1)?)
+        } else {
+            let p = conn.query_pointer(root).ok()?.reply().ok()?;
+            monitor_at(&rects, p.root_x as f64, p.root_y as f64)?
+        };
         let (x, y, w, h) = rects[i];
         // shortcut: RandR monitor bounds, not the panel-free work area (_NET_WORKAREA spans all monitors).
         Some(MonitorArea { x, y, w, h, scale: None, logical: false })

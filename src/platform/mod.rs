@@ -12,7 +12,10 @@ pub enum Session {
     Windows,
     MacOs,
     X11,
+    /// Wayland session without XWayland: windows are native Wayland windows.
     Wayland,
+    /// Wayland session with XWayland: our window runs as an X11 window (see main.rs).
+    XWayland,
     UnknownLinux,
 }
 
@@ -24,8 +27,9 @@ impl Session {
             Self::MacOs
         } else {
             let t = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
+            let display = std::env::var_os("DISPLAY").is_some();
             if t == "wayland" || std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                Self::Wayland
+                if display { Self::XWayland } else { Self::Wayland }
             } else if t == "x11" || std::env::var_os("DISPLAY").is_some() {
                 Self::X11
             } else {
@@ -40,6 +44,7 @@ impl Session {
             Self::MacOs => "macOS",
             Self::X11 => "Linux (X11)",
             Self::Wayland => "Linux (Wayland)",
+            Self::XWayland => "Linux (Wayland, window via XWayland)",
             Self::UnknownLinux => "Linux (unknown display server)",
         }
     }
@@ -66,7 +71,7 @@ pub struct Capabilities {
 impl Capabilities {
     pub fn detect(shortcut_backend_ok: bool, tray_ok: bool) -> Self {
         let session = Session::detect();
-        let wayland = session == Session::Wayland;
+        let wayland = matches!(session, Session::Wayland | Session::XWayland);
         let shortcut = match (shortcut_backend_ok, wayland) {
             (true, false) => Status::Available,
             (true, true) => Status::Limited(concat!(
@@ -97,7 +102,8 @@ impl Capabilities {
         } else {
             Status::Available
         };
-        let always_on_top = if wayland { Status::Limited("Wayland compositors may ignore always-on-top.") } else { Status::Available };
+        let always_on_top =
+            if session == Session::Wayland { Status::Limited("Wayland compositors may ignore always-on-top.") } else { Status::Available };
         Self { session, shortcut, tray, popup_placement, always_on_top, autostart: autostart::status() }
     }
 }

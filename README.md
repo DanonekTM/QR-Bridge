@@ -43,6 +43,7 @@ Click your system to download the latest version:
 | macOS, Intel | [**QR-Bridge-macos-intel.dmg**](https://github.com/DanonekTM/QR-Bridge/releases/latest/download/QR-Bridge-macos-intel.dmg) |
 | Debian, Ubuntu, Mint, Pop!_OS | [**qr-bridge-linux-amd64.deb**](https://github.com/DanonekTM/QR-Bridge/releases/latest/download/qr-bridge-linux-amd64.deb) |
 | Fedora, RHEL, openSUSE | [**qr-bridge-linux-x86_64.rpm**](https://github.com/DanonekTM/QR-Bridge/releases/latest/download/qr-bridge-linux-x86_64.rpm) |
+| Arch, Manjaro, EndeavourOS | see [Arch Linux](#arch-linux) below |
 
 Or install from a terminal in one command:
 
@@ -60,6 +61,28 @@ sudo zypper install https://github.com/DanonekTM/QR-Bridge/releases/latest/downl
 ```powershell
 # Windows (PowerShell)
 curl.exe -fLo "$env:TEMP\QR-Bridge.msi" https://github.com/DanonekTM/QR-Bridge/releases/latest/download/QR-Bridge-windows-x64.msi; msiexec /i "$env:TEMP\QR-Bridge.msi"
+```
+
+### Arch Linux
+
+There's no Arch package yet. The program inside the `.deb` runs as is on Arch; this unpacks it
+into `/usr/local`, so it shows up in your app menu:
+
+```sh
+sudo pacman -Syu --needed gtk3 libayatana-appindicator
+cd "$(mktemp -d)" && \
+curl -fLO https://github.com/DanonekTM/QR-Bridge/releases/latest/download/qr-bridge-linux-amd64.deb && \
+bsdtar -xf qr-bridge-linux-amd64.deb && bsdtar -xf data.tar.* && \
+sudo install -Dm755 usr/bin/qr-bridge /usr/local/bin/qr-bridge && \
+sudo install -Dm644 usr/share/applications/io.github.danonektm.QRBridge.desktop /usr/local/share/applications/io.github.danonektm.QRBridge.desktop && \
+sudo install -Dm644 usr/share/icons/hicolor/scalable/apps/qr-bridge.svg /usr/local/share/icons/hicolor/scalable/apps/qr-bridge.svg
+```
+
+`-Syu` also updates your system: Arch doesn't support installing packages without updating. To
+update QR-Bridge, run the same commands again. To remove it:
+
+```sh
+qr-bridge --disable-autostart; sudo rm /usr/local/bin/qr-bridge /usr/local/share/applications/io.github.danonektm.QRBridge.desktop /usr/local/share/icons/hicolor/scalable/apps/qr-bridge.svg
 ```
 
 Older versions are on the [releases page](https://github.com/DanonekTM/QR-Bridge/releases).
@@ -114,9 +137,11 @@ links are refused rather than shortened.
 ## Linux notes
 
 - **X11**: global shortcut, tray and popup placement work.
-- **Wayland**: apps can't register global shortcuts or choose window positions. Add a custom
-  shortcut in your desktop's keyboard settings that runs `qr-bridge --trigger`. The popup
-  appears where your compositor puts it. GNOME needs the
+- **Wayland**: apps can't register global shortcuts. Add a custom shortcut in your desktop's
+  keyboard settings that runs `qr-bridge --trigger`. QR-Bridge's window runs through XWayland
+  (installed on most desktops), so the popup stays on top and opens in the middle of your
+  primary monitor. Without XWayland it's a native Wayland window, which your compositor places
+  and which doesn't draw on KDE Plasma. GNOME needs the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)
   for the tray icon. Settings → Platform Status shows what works in your session.
 - If neither a tray nor a global shortcut is available, QR-Bridge explains why and exits.

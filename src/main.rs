@@ -109,6 +109,17 @@ fn main() -> ExitCode {
             .with_decorations(false)
             .with_taskbar(false)
             .with_visible(false),
+        // Under Wayland, run the window through XWayland when it exists: native Wayland
+        // windows can't be hidden or placed, and KWin keeps a resized window at its old size.
+        // shortcut: a Wayland session without XWayland still uses native Wayland, where KWin
+        // shows the window blank (1×1); fix the resize handshake if such setups get reported.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        event_loop_builder: (qr_bridge::platform::Session::detect() == qr_bridge::platform::Session::XWayland).then(|| {
+            Box::new(|b: &mut eframe::EventLoopBuilder<eframe::UserEvent>| {
+                use winit::platform::x11::EventLoopBuilderExtX11 as _;
+                b.with_x11();
+            }) as eframe::EventLoopBuilderHook
+        }),
         run_and_return: true,
         persist_window: false,
         ..Default::default()
