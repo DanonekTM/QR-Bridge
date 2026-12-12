@@ -18,7 +18,33 @@ env:
   APP_NAME: QR-Bridge
   BIN: qr-bridge
 
+# No build caches here on purpose: what we sign is always built from scratch.
 jobs:
+  # Builds the signing tool next to the installers, so the job that holds the key compiles nothing.
+  signer:
+    runs-on: ubuntu-latest
+    outputs:
+      rustc: ${{ steps.build.outputs.rustc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
+        with: { toolchain: stable }
+      - name: Check the tag matches the crate version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name==env.BIN) | .version')
+          test "v$v" = "${GITHUB_REF_NAME}"
+      - id: build
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libxkbcommon-dev libwayland-dev
+          cargo build --locked -p qb-release
+          echo "rustc=$(rustc -V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: signer, path: target/debug/qb-release }
+
   linux:
     runs-on: ubuntu-22.04 # oldest supported glibc
     steps:
@@ -28,14 +54,14 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libxkbcommon-dev libwayland-dev
-          cargo install --locked cargo-deb cargo-generate-rpm
+          cargo install --locked cargo-deb@3.8.0 cargo-generate-rpm@0.21.1
       - run: cargo build --release --locked -p ${{ env.BIN }}
       - run: |
           mkdir dist
           cargo deb --no-build -p ${{ env.BIN }} -o dist/
           cargo generate-rpm -p . -o dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: linux, path: dist/* }
+        with: { name: installer-linux, path: dist/* }
 
   windows:
     runs-on: windows-latest
@@ -46,13 +72,13 @@ jobs:
       - name: WiX Toolset 3 and cargo-wix
         run: |
           choco install wixtoolset --version 3.14.1 -y --no-progress
-          cargo install --locked cargo-wix
+          cargo install --locked cargo-wix@0.3.9
       - run: |
           cargo build --release --locked -p ${{ env.BIN }}
           mkdir dist
           cargo wix --no-build --nocapture -p ${{ env.BIN }} -I packaging/windows/main.wxs -o dist/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: windows, path: dist/* }
+        with: { name: installer-windows, path: dist/* }
 
   macos:
     strategy:
@@ -65,25 +91,20 @@ jobs:
         with: { toolchain: stable, targets: "${{ matrix.target }}" }
       - run: packaging/macos/build-dmg.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "macos-${{ matrix.target }}", path: target/*.dmg }
+        with: { name: "installer-macos-${{ matrix.target }}", path: target/*.dmg }
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos]
+    needs: [signer, linux, windows, macos]
     runs-on: ubuntu-latest
     environment: release # protect the signing key with required reviewers
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
-        with: { toolchain: stable }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { path: dist, merge-multiple: true }
-      - name: Check the tag matches the crate version
-        run: |
-          v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name==env.BIN) | .version')
-          test "v$v" = "${GITHUB_REF_NAME}"
+        with: { path: dist, pattern: "installer-*", merge-multiple: true }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: signer, name: signer }
       - name: Fixed file names
         # The README links to releases/latest/download/<name>, so these names must never change.
         working-directory: dist
@@ -102,21 +123,21 @@ jobs:
         env:
           QB_SIGNING_KEY: ${{ secrets.QB_SIGNING_KEY }}
         run: |
-          sudo apt-get update && sudo apt-get install -y libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libxkbcommon-dev libwayland-dev
+          chmod +x signer/qb-release # artifacts lose the executable bit
           files=$(ls dist/* | grep -v SHA256SUMS)
-          cargo run --locked -q -p qb-release -- manifest "${GITHUB_REF_NAME#v}" 180 $files dist/SHA256SUMS > dist/${{ env.BIN }}-manifest.json
-          cargo run --locked -q -p qb-release -- sign dist/${{ env.BIN }}-manifest.json
-          cargo run --locked -q -p qb-release -- verify dist/${{ env.BIN }}-manifest.json 0.0.0
+          signer/qb-release manifest "${GITHUB_REF_NAME#v}" 395 $files dist/SHA256SUMS > dist/${{ env.BIN }}-manifest.json
+          signer/qb-release sign dist/${{ env.BIN }}-manifest.json
+          signer/qb-release verify dist/${{ env.BIN }}-manifest.json 0.0.0
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "${{ env.APP_NAME }} ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/* --title "${{ env.APP_NAME }} ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
       - name: Release summary
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          url=$(gh release view "$GITHUB_REF_NAME" --json url -q .url 2>/dev/null || true)
+          url=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json url -q .url 2>/dev/null || true)
           {
             echo "## ${{ env.APP_NAME }} ${GITHUB_REF_NAME#v}"
             echo
@@ -127,7 +148,7 @@ jobs:
             echo "| Tag | \`$GITHUB_REF_NAME\` |"
             echo "| Commit | [\`${GITHUB_SHA::7}\`](${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}) |"
             echo "| Update repo | \`$QR_BRIDGE_UPDATE_REPO\` |"
-            echo "| Toolchain | \`$(rustc -V)\` |"
+            echo "| Toolchain | \`${{ needs.signer.outputs.rustc }}\` |"
             if [ "${{ steps.manifest.outcome }}" = success ]; then
               echo "| Update manifest | ✅ signed and verified (\`${{ env.BIN }}-manifest.json\` + \`.sig\`) |"
             else
@@ -144,7 +165,7 @@ jobs:
 
   summary:
     if: always()
-    needs: [linux, windows, macos, publish]
+    needs: [signer, linux, windows, macos, publish]
     runs-on: ubuntu-latest
     steps:
       - name: Job results

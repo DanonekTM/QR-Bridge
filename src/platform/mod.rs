@@ -5,7 +5,7 @@ pub mod autostart;
 pub mod cursor;
 pub mod prefs;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Session {
@@ -106,6 +106,22 @@ impl Capabilities {
             if session == Session::Wayland { Status::Limited("Wayland compositors may ignore always-on-top.") } else { Status::Available };
         Self { session, shortcut, tray, popup_placement, always_on_top, autostart: autostart::status() }
     }
+}
+
+/// Show a folder in the file manager, or a text file in the default editor.
+pub fn open_path(path: &Path) -> std::io::Result<()> {
+    let is_dir = path.metadata()?.is_dir();
+    let (program, args): (_, &[&str]) = if cfg!(windows) {
+        (if is_dir { "explorer" } else { "notepad" }, &[])
+    } else if cfg!(target_os = "macos") {
+        ("open", if is_dir { &[] } else { &["-t"] }) // -t: nothing is registered for .toml
+    } else {
+        ("xdg-open", &[])
+    };
+    let mut child = std::process::Command::new(program).args(args).arg(path).spawn()?;
+    // Reap it in the background; it may run as long as the editor stays open.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 pub struct Dirs {

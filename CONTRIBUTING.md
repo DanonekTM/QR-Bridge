@@ -69,8 +69,8 @@ values at the top, each marked `Branding: keep in sync with src/brand.rs`:
 ### Icon
 
 `assets/logo.svg` is the mark (uses `currentColor`); `assets/icon.svg` is the app icon (the
-mark on a dark tile). After editing `assets/icon.svg`, regenerate the raster icons
-(`assets/icon-128.png`, `packaging/windows/icon.ico`, `packaging/macos/icon.icns`):
+mark on a dark tile); `assets/tray.svg` is the black and white tray icon. After editing either icon, regenerate the raster icons
+(`assets/icon-128.png`, `assets/tray-128.png`, `packaging/windows/icon.ico`, `packaging/macos/icon.icns`):
 
 ```sh
 sudo apt-get install librsvg2-bin imagemagick icnsutils
@@ -79,7 +79,7 @@ assets/render-icons.sh
 
 ## Releasing
 
-1. Bump `version` in the root `Cargo.toml`, commit.
+1. Bump `version` in the root `Cargo.toml`, run `cargo check` (it updates `Cargo.lock`), commit both.
 2. Tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds all packages,
    writes `SHA256SUMS`, signs `qr-bridge-manifest.json` with the `QB_SIGNING_KEY` secret,
    and publishes the GitHub release.

@@ -46,6 +46,12 @@ impl ShortcutManager {
         Self { manager: if x11 { GlobalHotKeyManager::new().ok() } else { None }, active: None, active_shortcut: None }
     }
 
+    /// Like a session without shortcut support, so tests never grab a real shortcut.
+    #[cfg(test)]
+    pub(crate) fn without_backend() -> Self {
+        Self { manager: None, active: None, active_shortcut: None }
+    }
+
     pub fn available(&self) -> bool {
         self.manager.is_some()
     }
@@ -71,7 +77,8 @@ impl ShortcutManager {
         })
     }
 
-    /// Switch to `new`. On failure the previous shortcut stays registered.
+    /// Switch to `new`. On failure the previous shortcut is registered again; `active()` is
+    /// `None` if even that failed.
     pub fn activate(&mut self, new: Shortcut) -> Result<(), RegisterError> {
         let hk = new.to_hotkey();
         if self.active == Some(hk) {
@@ -92,6 +99,8 @@ impl ShortcutManager {
                     && self.register_raw(o).is_ok()
                 {
                     self.active = Some(o);
+                } else {
+                    self.active_shortcut = None;
                 }
                 Err(e)
             }
@@ -122,5 +131,20 @@ impl ShortcutManager {
 impl Default for ShortcutManager {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_shortcut_support_nothing_becomes_active() {
+        let mut m = ShortcutManager::without_backend();
+        let sc = Shortcut::parse(&crate::settings::Settings::default().shortcut).unwrap();
+        assert!(!m.available());
+        assert_eq!(m.test(sc), Err(RegisterError::Unsupported));
+        assert_eq!(m.activate(sc), Err(RegisterError::Unsupported));
+        assert_eq!(m.active(), None);
     }
 }

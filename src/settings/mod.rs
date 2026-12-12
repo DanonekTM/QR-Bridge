@@ -10,6 +10,7 @@ pub const SCHEMA_VERSION: i64 = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub launch_at_login: bool,
+    pub monochrome_tray_icon: bool,
     pub shortcut: String,
     pub debug_logging: bool,
     pub first_run_done: bool,
@@ -17,7 +18,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { launch_at_login: false, shortcut: Shortcut::platform_default().to_string(), debug_logging: false, first_run_done: false }
+        Self {
+            launch_at_login: false,
+            // Linux can't tell us the panel colour, and the white icon is hard to see on a light one.
+            monochrome_tray_icon: cfg!(any(windows, target_os = "macos")),
+            shortcut: Shortcut::platform_default().to_string(),
+            debug_logging: false,
+            first_run_done: false,
+        }
     }
 }
 
@@ -67,6 +75,7 @@ pub fn decode(mut table: toml::Table) -> Result<Decoded, DecodeError> {
         }
     };
     let launch_at_login = get_bool("general", "launch_at_login", d.launch_at_login);
+    let monochrome_tray_icon = get_bool("general", "monochrome_tray_icon", d.monochrome_tray_icon);
     let first_run_done = get_bool("general", "first_run_done", d.first_run_done);
     let debug_logging = get_bool("diagnostics", "debug_logging", d.debug_logging);
     let shortcut = match table.get("shortcut").and_then(|s| s.get("accelerator")) {
@@ -77,7 +86,12 @@ pub fn decode(mut table: toml::Table) -> Result<Decoded, DecodeError> {
             d.shortcut.clone()
         }
     };
-    Ok(Decoded { settings: Settings { launch_at_login, shortcut, debug_logging, first_run_done }, replaced, migrated_from, table })
+    Ok(Decoded {
+        settings: Settings { launch_at_login, monochrome_tray_icon, shortcut, debug_logging, first_run_done },
+        replaced,
+        migrated_from,
+        table,
+    })
 }
 
 /// v1 (pre-release layout): flat `hotkey`, `autostart`, `debug` keys.
@@ -112,6 +126,7 @@ pub fn encode(s: &Settings, preserved: &toml::Table) -> String {
         entry.as_table_mut().unwrap().insert(key.into(), v);
     };
     set("general", "launch_at_login", s.launch_at_login.into());
+    set("general", "monochrome_tray_icon", s.monochrome_tray_icon.into());
     set("general", "first_run_done", s.first_run_done.into());
     set("shortcut", "accelerator", s.shortcut.clone().into());
     set("diagnostics", "debug_logging", s.debug_logging.into());
@@ -138,6 +153,14 @@ mod tests {
         assert_eq!(back["general"]["new_thing"].as_str(), Some("x"));
         assert_eq!(back["extra"]["a"].as_integer(), Some(1));
         assert_eq!(decode(back).unwrap().settings, d.settings);
+    }
+
+    #[test]
+    fn tray_icon_choice_is_kept() {
+        let default = Settings::default();
+        assert_eq!(decode(parse("schema_version = 2\n")).unwrap().settings, default, "older files get the default");
+        let s = Settings { monochrome_tray_icon: !default.monochrome_tray_icon, ..default };
+        assert_eq!(decode(parse(&encode(&s, &toml::Table::new()))).unwrap().settings, s);
     }
 
     #[test]

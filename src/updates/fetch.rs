@@ -71,7 +71,7 @@ impl Transport for UreqTransport {
                 .reader()
                 .take(limit as u64 + 1)
                 .read_to_end(&mut body)
-                .map_err(|e| if e.kind() == std::io::ErrorKind::TimedOut { NetError::Timeout } else { NetError::TooLarge })?;
+                .map_err(|e| if e.kind() == std::io::ErrorKind::TimedOut { NetError::Timeout } else { NetError::Connect })?;
             if body.len() > limit {
                 return Err(NetError::TooLarge);
             }

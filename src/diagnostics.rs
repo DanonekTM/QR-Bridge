@@ -79,10 +79,6 @@ pub fn configure(enabled: bool, dir: &Path) {
     }
 }
 
-pub fn enabled() -> bool {
-    SINK.lock().map(|s| s.is_some()).unwrap_or(false)
-}
-
 /// Log an event with optional safe fields.
 pub fn event(cat: Category, code: &'static str, fields: &[(&'static str, Safe)]) {
     let mut guard = SINK.lock().unwrap_or_else(|p| p.into_inner());

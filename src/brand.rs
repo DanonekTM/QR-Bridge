@@ -25,6 +25,8 @@ pub const DEFAULT_UPDATE_REPO: &str = "DanonekTM/QR-Bridge";
 
 /// App icon (128×128 PNG rendered from `assets/icon.svg` by `assets/render-icons.sh`).
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon-128.png");
+/// Monochrome tray icon: white mark with a thin black outline, no tile (from `assets/tray.svg`).
+pub const TRAY_PNG: &[u8] = include_bytes!("../assets/tray-128.png");
 
 /// Accent colours from the logo. Pairs are chosen for ≥4.5:1 text contrast.
 pub const ACCENT: Color32 = Color32::from_rgb(0x3B, 0x82, 0xF6); // blue-500, the logo arrow

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" fill="none">
+  <!-- No tile. The thin black outline keeps the white mark visible on light panels. -->
+  <defs>
+    <g id="mark" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M43 24H27a8 8 0 0 0-8 8v16"/>
+      <path d="M85 24h16a8 8 0 0 1 8 8v16"/>
+      <path d="M19 80v16a8 8 0 0 0 8 8h16"/>
+      <path d="M109 80v16a8 8 0 0 1-8 8H85"/>
+      <path d="M49 64h30m-10-10 10 10-10 10"/>
+    </g>
+    <g id="dots">
+      <rect x="34" y="39" width="12" height="12" rx="2"/>
+      <rect x="82" y="39" width="12" height="12" rx="2"/>
+      <rect x="34" y="77" width="12" height="12" rx="2"/>
+    </g>
+  </defs>
+  <g transform="translate(64 64) scale(1.2) translate(-64 -64)">
+    <g stroke="#000">
+      <use xlink:href="#mark" stroke-width="15"/>
+      <use xlink:href="#dots" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+    <use xlink:href="#mark" stroke="#FFF" stroke-width="7"/>
+    <use xlink:href="#dots" fill="#FFF"/>
+  </g>
+</svg>

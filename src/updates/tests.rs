@@ -359,6 +359,13 @@ fn real_transport_enforces_size_limit_without_content_length() {
 }
 
 #[test]
+fn real_transport_reports_a_cut_connection_as_network_error() {
+    let url = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial".to_vec(), Duration::ZERO);
+    let t = UreqTransport::new(Duration::from_secs(5));
+    assert_eq!(t.get(&url, 4096).err(), Some(NetError::Connect));
+}
+
+#[test]
 fn real_transport_does_not_follow_redirects() {
     let url = serve_once(b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\nContent-Length: 0\r\n\r\n".to_vec(), Duration::ZERO);
     let t = UreqTransport::new(Duration::from_secs(5));

@@ -1,6 +1,8 @@
 //! The Settings window: General, Shortcut, Updates, Diagnostics, Platform Status.
 //! Edits live in a draft; nothing is applied until Save. Cancel discards the draft.
 
+use std::path::Path;
+
 use eframe::egui::{self, RichText};
 
 use crate::app::{App, UpdateUi};
@@ -16,7 +18,7 @@ enum Action {
     Cancel,
 }
 
-pub const SIZE: egui::Vec2 = egui::vec2(480.0, 600.0);
+pub const SIZE: egui::Vec2 = egui::vec2(480.0, 520.0);
 
 /// Draws Settings into the window. Returns false when Settings should close.
 pub fn show(app: &mut App, ui: &mut egui::Ui) -> bool {
@@ -25,6 +27,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) -> bool {
             return Action::Cancel;
         }
         let mut action = Action::None;
+        // Read before drawing: the recorder switches itself off on the same Escape press.
+        let recording = app.draft.as_ref().is_some_and(|d| d.recording);
         egui::Panel::bottom("qb-settings-buttons").show(ui, |ui| {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -48,7 +52,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) -> bool {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| body(app, ui));
         });
         // Escape cancels unless the shortcut recorder is capturing keys.
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !app.draft.as_ref().is_some_and(|d| d.recording) {
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !recording {
             action = Action::Cancel;
         }
         action
@@ -75,14 +79,17 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
     let summary = app.load_summary.clone();
     let warning = app.shortcut_warning;
     let caps = app.caps.clone();
-    let dirs_logs = app.dirs.logs.clone();
-    let config_path = app.store.path();
     let active = app.shortcuts.active();
 
     ui.heading("General");
     {
         let d = app.draft.as_mut().unwrap();
         ui.checkbox(&mut d.s.launch_at_login, concat!("Launch ", app_name!(), " when I log in"));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Tray icon:");
+            ui.radio_value(&mut d.s.monochrome_tray_icon, true, "Monochrome");
+            ui.radio_value(&mut d.s.monochrome_tray_icon, false, "Color");
+        });
     }
     ui.separator();
 
@@ -95,12 +102,20 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
         };
         ui.colored_label(ui.visuals().warn_fg_color, format!("{w} {hint}"));
     }
-    ui.label(format!("Active shortcut: {}", active.map(|s| s.to_string()).unwrap_or_else(|| "none".into())));
+    let active = active.map_or("none".into(), |s| s.to_string());
+    if app.draft.as_ref().is_some_and(|d| d.s.shortcut != active) {
+        ui.label(format!("Active shortcut: {active}"));
+    }
     shortcut_editor(app, ui);
     ui.separator();
 
     ui.heading("Updates");
-    ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+        if matches!(app.update, UpdateUi::Idle) && ui.button("Check for Updates").clicked() {
+            app.start_update_check();
+        }
+    });
     updates_section(app, ui);
     ui.separator();
 
@@ -110,13 +125,17 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
         ui.checkbox(&mut d.s.debug_logging, "Enable debug logging")
             .on_hover_text("Logs technical events only. Links and clipboard contents are never logged.");
     }
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Log folder:");
-        ui.add(egui::Label::new(RichText::new(dirs_logs.display().to_string()).monospace()).selectable(true));
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Settings file:");
-        ui.add(egui::Label::new(RichText::new(config_path.display().to_string()).monospace()).selectable(true));
+    ui.horizontal(|ui| {
+        let logs = app.dirs.logs.clone();
+        if ui.button("Open log folder").on_hover_text(logs.display().to_string()).clicked() {
+            let _ = std::fs::create_dir_all(&logs); // it only exists once logging has been on
+            open(app, &logs);
+        }
+        let config = app.store.path();
+        let hint = format!("{}\nRestart {} after editing it.", config.display(), crate::brand::NAME);
+        if ui.button("Open settings file").on_hover_text(hint).clicked() {
+            open(app, &config);
+        }
     });
     if let Some(s) = summary {
         ui.colored_label(ui.visuals().warn_fg_color, s);
@@ -124,26 +143,33 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
     ui.separator();
 
     ui.heading("Platform Status");
-    egui::Grid::new("qb-platform").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-        ui.label("Session");
-        ui.label(caps.session.label());
-        ui.end_row();
-        for (name, st) in [
-            ("Global shortcut", &caps.shortcut),
-            ("System tray", &caps.tray),
-            ("Popup placement", &caps.popup_placement),
-            ("Always on top", &caps.always_on_top),
-            ("Launch at login", &caps.autostart),
-        ] {
-            ui.label(name);
-            match st {
-                Status::Available => ui.label("Available"),
-                Status::Limited(why) => ui.add(egui::Label::new(format!("Potentially limited: {why}")).wrap()),
-                Status::Unavailable(why) => ui.add(egui::Label::new(format!("Unavailable: {why}")).wrap()),
-            };
-            ui.end_row();
-        }
-    });
+    ui.label(format!("Session: {}", caps.session.label()));
+    let mut all_available = true;
+    for (name, st) in [
+        ("Global shortcut", &caps.shortcut),
+        ("System tray", &caps.tray),
+        ("Popup placement", &caps.popup_placement),
+        ("Always on top", &caps.always_on_top),
+        ("Launch at login", &caps.autostart),
+    ] {
+        let (state, why) = match st {
+            Status::Available => continue,
+            Status::Limited(why) => ("potentially limited", why),
+            Status::Unavailable(why) => ("unavailable", why),
+        };
+        all_available = false;
+        ui.label(RichText::new(format!("{name}: {state}")).strong());
+        ui.label(*why);
+    }
+    ui.label(if all_available { "All features are available." } else { "All other features are available." });
+}
+
+/// Opens a file or folder; a failure is shown next to the Save button, with the path.
+fn open(app: &mut App, path: &Path) {
+    let ok = crate::platform::open_path(path).is_ok();
+    if let Some(d) = app.draft.as_mut() {
+        d.save_error = (!ok).then(|| format!("Couldn't open {}", path.display()));
+    }
 }
 
 fn shortcut_editor(app: &mut App, ui: &mut egui::Ui) {
@@ -178,7 +204,7 @@ fn shortcut_editor(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     ui.horizontal(|ui| {
-        ui.label("New shortcut:");
+        ui.label("Key combination:");
         ui.label(RichText::new(&d.s.shortcut).monospace().strong());
         if !d.recording && ui.button("Record…").on_hover_text("Press to record a new key combination").clicked() {
             d.recording = true;
@@ -209,7 +235,7 @@ fn updates_section(app: &mut App, ui: &mut egui::Ui) {
     let mut start = false;
     let mut dismiss = false;
     match &app.update {
-        UpdateUi::Idle => start = ui.button("Check for Updates").clicked(),
+        UpdateUi::Idle => {} // the button sits next to the version
         UpdateUi::Checking => {
             ui.horizontal(|ui| {
                 if !app.prefs.reduce_motion {
@@ -261,7 +287,8 @@ fn save(app: &mut App) -> bool {
                 Ok(()) => app.shortcut_warning = None,
                 Err(e) => {
                     log_event!(Category::Shortcut, "save_register_failed", reason = e.code());
-                    errors.push(format!("{} The previous shortcut is unchanged.", e.message()));
+                    let previous = if app.shortcuts.active().is_some() { " The previous shortcut is unchanged." } else { "" };
+                    errors.push(format!("{}{previous}", e.message()));
                     new.shortcut = app.settings.shortcut.clone();
                 }
             },
@@ -279,6 +306,12 @@ fn save(app: &mut App) -> bool {
         log_event!(Category::Platform, "autostart_failed", reason = e.code());
         errors.push(e.message().to_string());
         new.launch_at_login = autostart::is_enabled();
+    }
+
+    if new.monochrome_tray_icon != app.settings.monochrome_tray_icon
+        && let Some(t) = &app.tray
+    {
+        t.set_icon(new.monochrome_tray_icon);
     }
 
     if new.debug_logging != app.settings.debug_logging {

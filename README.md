@@ -100,6 +100,9 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 Get-FileHash .\QR-Bridge-windows-x64.msi -Algorithm SHA256
 ```
 
+This catches damaged downloads. To also check the release signature, see
+[SECURITY.md](SECURITY.md#verifying-a-download).
+
 The macOS build is ad-hoc signed, not notarized: the first time, right-click the app and
 choose **Open**. The Windows MSI is not Authenticode-signed, so SmartScreen may warn.
 
@@ -109,8 +112,9 @@ choose **Open**. The Windows MSI is not Authenticode-signed, so SmartScreen may 
 - **Tray → Open**: shows the QR-Bridge window without reading the clipboard. Click
   **Read clipboard now** in it to read the clipboard.
 - **Retry** (after an error): reads the clipboard again.
-- **Tray → Settings**: launch at login (off by default), shortcut, updates, debug logging,
-  and what works on your desktop session (Platform Status).
+- **Tray → Settings**: launch at login (off by default), tray icon (monochrome or color;
+  color is the default on Linux), shortcut, updates, debug logging, and what works on your
+  desktop session (Platform Status).
 - **Tray → Check for Updates**: checks once, only when you click it. QR-Bridge never
   checks or updates by itself, and never downloads installers. It opens the verified
   release page so you can download and install the update yourself.
@@ -143,7 +147,7 @@ links are refused rather than shortened.
   primary monitor. Without XWayland it's a native Wayland window, which your compositor places
   and which doesn't draw on KDE Plasma. GNOME needs the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)
-  for the tray icon. Settings → Platform Status shows what works in your session.
+  for the tray icon. Settings → Platform Status shows what is limited in your session.
 - If neither a tray nor a global shortcut is available, QR-Bridge explains why and exits.
 
 ## Files
@@ -153,7 +157,8 @@ links are refused rather than shortened.
 | Settings | `%APPDATA%\danonektm\QR-Bridge\config\config.toml` | `~/Library/Application Support/io.github.danonektm.QR-Bridge/config.toml` | `~/.config/qr-bridge/config.toml` |
 | Debug log (off by default) | `%LOCALAPPDATA%\danonektm\QR-Bridge\data\logs` | `~/Library/Application Support/io.github.danonektm.QR-Bridge/logs` | `~/.local/share/qr-bridge/logs` |
 
-Settings → Diagnostics shows the exact paths. The settings file is written atomically, and a
+Settings → Diagnostics has buttons that open both (hover over them to see the exact paths). Restart
+QR-Bridge after editing the settings file by hand. The settings file is written atomically, and a
 last-known-good copy (`config.toml.bak`) is kept. If the file is damaged, it is kept as
 `config.toml.damaged-<time>` and QR-Bridge falls back to the backup or the defaults, and tells you.
 

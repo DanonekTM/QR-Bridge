@@ -108,10 +108,6 @@ impl QrWorker {
         }
         out
     }
-
-    pub fn current_id(&self) -> u64 {
-        self.latest.load(Ordering::SeqCst)
-    }
 }
 
 impl Drop for QrWorker {

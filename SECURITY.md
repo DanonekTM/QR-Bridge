@@ -56,8 +56,8 @@ A transition signed by a stolen key can't be trusted, so:
 
 1. Remove the compromised key from `TRUSTED_KEYS_HEX`, add a new one, and publish a release.
    Announce it in the release notes and README.
-2. Users must install that release manually, after checking `SHA256SUMS`. Apps that still
-   trust the old key can't tell a forged update notice from a real one, but they only ever
+2. Users must install that release manually, after checking it as below from a fresh checkout.
+   Apps that still trust the old key can't tell a forged update notice from a real one, but they only ever
    open a release page in this repository: an attacker also needs to publish a release here.
 3. Revoke the GitHub secret and rotate repository credentials.
 
@@ -65,6 +65,15 @@ A transition signed by a stolen key can't be trusted, so:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-# Optional: check the signed manifest lists the same hashes
-cargo run -p qb-release -- verify qr-bridge-manifest.json 0.0.0
 ```
+
+This only catches a damaged download: someone who can replace an installer on the release page
+can replace `SHA256SUMS` too. To check the file against the signed manifest, put
+`qr-bridge-manifest.json` and `qr-bridge-manifest.json.sig` from the same release next to it,
+then run this from a checkout of this repository (needs Rust):
+
+```sh
+cargo run -p qb-release -- verify /path/to/qr-bridge-manifest.json 0.0.0
+```
+
+It must print `OK` next to your file's name. It fails if the signature or a hash is wrong.

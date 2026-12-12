@@ -108,7 +108,9 @@ fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
     #[cfg(not(windows))]
     {
         use interprocess::local_socket::GenericFilePath;
-        let path = dir.join(format!("{}.sock", crate::brand::BIN));
+        // macOS allows 104 bytes for the whole path, and the folder already uses most of them.
+        let file = if cfg!(target_os = "macos") { "s" } else { concat!(env!("CARGO_PKG_NAME"), ".sock") };
+        let path = dir.join(file);
         let name = path.clone().to_fs_name::<GenericFilePath>()?.into_owned();
         Ok((name, Some(path)))
     }
@@ -201,8 +203,32 @@ mod tests {
         drop(primary);
     }
 
+    /// The real folder on this system, with the longest user name that fits (36 bytes).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn socket_path_fits_with_a_long_user_name() {
+        let runtime = crate::platform::Dirs::resolve().unwrap().runtime;
+        let home = directories::BaseDirs::new().unwrap().home_dir().to_path_buf();
+        let dir = Path::new("/Users").join("u".repeat(36)).join(runtime.strip_prefix(home).unwrap());
+        let path = socket_name(&dir).unwrap().1.unwrap();
+        assert!(path.as_os_str().len() < 104, "{} bytes: {}", path.as_os_str().len(), path.display());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_folder_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let _guard = acquire(dir.path(), Message::Open, |_| {}).unwrap();
+        assert_eq!(fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
     #[test]
     fn garbage_messages_ignored() {
+        for m in [Message::Open, Message::Trigger, Message::Settings] {
+            assert_eq!(Message::parse(m.as_bytes()), Some(m));
+        }
         assert_eq!(Message::parse(b"https://x"), None);
         assert_eq!(Message::parse(b"open"), Some(Message::Open));
     }

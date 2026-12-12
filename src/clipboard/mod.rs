@@ -70,8 +70,7 @@ pub fn validate_url(raw: &str) -> Result<String, ClipboardError> {
         return Err(ClipboardError::Empty);
     }
     // The whole text is one link: take it as is (keeps e.g. a trailing "." that is part of it).
-    let whole =
-        if cleaned.chars().any(|c| c.is_whitespace() || c.is_control()) { Err(ClipboardError::NoUrl) } else { validate_single(cleaned) };
+    let whole = if cleaned.chars().any(ends_link) { Err(ClipboardError::NoUrl) } else { validate_single(cleaned) };
     if whole.is_ok() {
         return whole;
     }
@@ -94,6 +93,11 @@ pub fn validate_url(raw: &str) -> Result<String, ClipboardError> {
     }
 }
 
+/// Whitespace, control characters, and the invisible characters some pages add to copied text.
+fn ends_link(c: char) -> bool {
+    c.is_whitespace() || c.is_control() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}')
+}
+
 /// Every `http://` / `https://` run in `text`, cut at whitespace or a delimiter and with
 /// trailing punctuation removed. A link nested inside another (`?next=https://…`) is part
 /// of the outer one, not a candidate of its own.
@@ -107,8 +111,8 @@ fn link_candidates(text: &str) -> Vec<&str> {
             from = i + 4;
             continue;
         }
-        let len =
-            text[i..].find(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '`')).unwrap_or(text.len() - i);
+        let len = text[i..].find(|c| ends_link(c) || matches!(c, '<' | '>' | '"' | '`')).unwrap_or(text.len() - i);
+        let len = text[i..i + len].find("](").unwrap_or(len); // Markdown: [https://…](https://…)
         out.push(trim_trailing(&text[i..i + len]));
         from = i + len;
     }
@@ -255,6 +259,9 @@ mod tests {
             "Link: https://github.com/DanonekTM/QR-Bridge/releases/latest, thanks!",
             "(https://github.com/DanonekTM/QR-Bridge/releases/latest)",
             "[release](https://github.com/DanonekTM/QR-Bridge/releases/latest)",
+            "[https://github.com/DanonekTM/QR-Bridge/releases/latest](https://github.com/DanonekTM/QR-Bridge/releases/latest)",
+            "https://github.com/DanonekTM/QR-Bridge/releases/latest\u{200b}",
+            "\u{feff}https://github.com/DanonekTM/QR-Bridge/releases/latest\u{2060}",
             "<https://github.com/DanonekTM/QR-Bridge/releases/latest>",
             "\"https://github.com/DanonekTM/QR-Bridge/releases/latest\"",
             "'https://github.com/DanonekTM/QR-Bridge/releases/latest'",

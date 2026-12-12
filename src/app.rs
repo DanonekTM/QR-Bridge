@@ -91,7 +91,7 @@ pub struct App {
     pub(crate) draft: Option<SettingsDraft>,
     pub(crate) store: Store,
     pub(crate) shortcuts: ShortcutManager,
-    tray: Option<TrayHandle>,
+    pub(crate) tray: Option<TrayHandle>,
     pub(crate) caps: Capabilities,
     pub(crate) prefs: A11yPrefs,
     pub(crate) load_summary: Option<String>,
@@ -143,7 +143,7 @@ impl App {
         }
 
         let (tx, w) = (st.sender.clone(), st.waker.clone());
-        let tray = tray::create(move |a| {
+        let tray = tray::create(st.settings.monochrome_tray_icon, move |a| {
             let _ = tx.send(AppEvent::Tray(a));
             w.wake();
         });
@@ -181,7 +181,8 @@ impl App {
             quitting: false,
         };
         if app.fatal.is_none() {
-            if app.shortcut_warning.is_some() {
+            // Without shortcut support nothing in Settings can fix it, so don't open it at every start.
+            if app.shortcut_warning.is_some() && app.shortcuts.available() {
                 app.open_settings();
             }
             if st.first_run {
@@ -480,3 +481,7 @@ pub fn apply_visuals(ctx: &egui::Context, prefs: A11yPrefs) {
         ctx.all_styles_mut(|s| s.animation_time = 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "app_tests.rs"]
+mod tests;

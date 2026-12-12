@@ -22,7 +22,8 @@ const USAGE: &str = "qb-release <command>
   transition <new-pubkey-hex> <revoke-old: true|false>
                                       Print a key-transition entry signed by the current key.
   verify <manifest.json> <current-version>
-                                      Verify like the app does (embedded keys).
+                                      Verify like the app does (embedded keys), then check the
+                                      hashes of the release files in the manifest's folder.
 ";
 
 fn main() -> ExitCode {
@@ -146,10 +147,49 @@ fn verify(path: &Path, current: &str) -> Result<(), String> {
     let current = semver::Version::parse(current).map_err(|e| e.to_string())?;
     let r = updates::verify(&bytes, &sig, &updates::trusted_keys(), updates::UPDATE_REPO, &current, SystemTime::now());
     match r {
-        Ok(o) => {
-            println!("OK: {o:?}");
-            Ok(())
+        Ok(o) => println!("Signature OK: {o:?}"),
+        Err(e) => return Err(format!("FAILED: {} ({})", e.message(), e.code())),
+    }
+    let m: Manifest = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    check_files(path.parent().unwrap_or(Path::new("")), &m.artifacts)
+}
+
+/// Compare the files in `dir` with the signed hashes. Missing files are listed, not an error,
+/// because people download one installer; finding none at all is an error.
+fn check_files(dir: &Path, artifacts: &[Artifact]) -> Result<(), String> {
+    let mut checked = 0;
+    for a in artifacts {
+        match std::fs::read(dir.join(&a.name)) {
+            Ok(b) if updates::encode_hex(&Sha256::digest(&b)) == a.sha256 => {
+                println!("{}: OK", a.name);
+                checked += 1;
+            }
+            Ok(_) => return Err(format!("FAILED: {} does not match the signed hash. Do not install it.", a.name)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => println!("{}: not in this folder, not checked", a.name),
+            Err(e) => return Err(format!("{}: {e}", a.name)),
         }
-        Err(e) => Err(format!("FAILED: {} ({})", e.message(), e.code())),
+    }
+    if checked == 0 {
+        return Err("FAILED: no release file is next to the manifest, so no file was checked.".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_or_missing_files_fail() {
+        let dir = std::env::temp_dir().join(format!("qb-release-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = |name: &str| Artifact { name: name.into(), url: String::new(), sha256: updates::encode_hex(&Sha256::digest(b"good")) };
+        let files = [a("app.msi"), a("app.deb")];
+        assert!(check_files(&dir, &files).is_err(), "nothing to check");
+        std::fs::write(dir.join("app.msi"), "good").unwrap();
+        assert!(check_files(&dir, &files).is_ok(), "one download is enough");
+        std::fs::write(dir.join("app.deb"), "evil").unwrap();
+        assert!(check_files(&dir, &files).is_err(), "changed file");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

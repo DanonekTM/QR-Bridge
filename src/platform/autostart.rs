@@ -82,10 +82,13 @@ pub fn entry_path(config_dir: &Path) -> PathBuf {
 /// XDG desktop entry. `TryExec` makes the entry inert if the app is uninstalled.
 #[cfg(not(windows))]
 pub fn desktop_entry(exe: &Path) -> String {
-    let quoted = exec_quote(&exe.to_string_lossy());
+    let exe = exe.to_string_lossy();
+    // Linux reports the running program this way after a package upgrade replaced it.
+    let exe = exe.strip_suffix(" (deleted)").unwrap_or(&exe);
+    let quoted = exec_quote(exe);
     format!(
         "[Desktop Entry]\nType=Application\nName={name}\nComment=Show a QR code for a copied link\nExec={quoted}\nTryExec={}\nIcon={icon}\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n{MARKER}\n",
-        exe.to_string_lossy().replace('\n', ""),
+        exe.replace('\n', ""),
         name = crate::brand::NAME,
         icon = crate::brand::BIN
     )
@@ -220,6 +223,12 @@ mod tests {
         assert!(e.contains("Exec=\"/opt/QR Bridge/qr\\\"bridge\\$\"\n"));
         assert!(e.contains("TryExec=/opt/QR Bridge/qr\"bridge$\n"));
         assert!(e.contains(MARKER));
+    }
+
+    #[test]
+    fn desktop_entry_after_an_upgrade_uses_the_real_path() {
+        let e = desktop_entry(Path::new("/usr/bin/qr-bridge (deleted)"));
+        assert_eq!(e, desktop_entry(Path::new("/usr/bin/qr-bridge")));
     }
 
     #[test]
