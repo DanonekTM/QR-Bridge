@@ -117,7 +117,7 @@ fn socket_name(dir: &Path) -> io::Result<(Name<'static>, Option<PathBuf>)> {
 }
 
 /// Become the primary instance (and start listening), or deliver `msg` to the existing one.
-pub fn acquire(dir: &Path, msg: Message, on_message: impl Fn(Message) + Send + 'static) -> Result<Acquired, InstanceError> {
+pub fn acquire(dir: &Path, msg: Message, on_message: impl Fn(Message) + Send + Sync + 'static) -> Result<Acquired, InstanceError> {
     create_private_dir(dir).map_err(|_| InstanceError::Dir)?;
     let lock =
         OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("instance.lock")).map_err(|_| InstanceError::Lock)?;
@@ -132,15 +132,21 @@ pub fn acquire(dir: &Path, msg: Message, on_message: impl Fn(Message) + Send + '
             thread::Builder::new()
                 .name("instance-ipc".into())
                 .spawn(move || {
-                    for conn in listener.incoming() {
-                        let Ok(conn) = conn else { continue };
-                        let mut buf = Vec::new();
-                        if conn.take(16).read_to_end(&mut buf).is_ok()
-                            && let Some(m) = Message::parse(&buf)
-                        {
-                            on_message(m);
+                    thread::scope(|scope| {
+                        for conn in listener.incoming() {
+                            let Ok(conn) = conn else { continue };
+                            // One thread each: a client that sends nothing must not block the others,
+                            // and Windows pipes have no read timeout.
+                            let _ = thread::Builder::new().spawn_scoped(scope, || {
+                                let mut buf = Vec::new();
+                                if conn.take(16).read_to_end(&mut buf).is_ok()
+                                    && let Some(m) = Message::parse(&buf)
+                                {
+                                    on_message(m);
+                                }
+                            });
                         }
-                    }
+                    })
                 })
                 .map_err(|_| InstanceError::Listen)?;
             Ok(Acquired::Primary(PrimaryGuard { _lock: lock, socket_path }))
@@ -222,6 +228,16 @@ mod tests {
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
         let _guard = acquire(dir.path(), Message::Open, |_| {}).unwrap();
         assert_eq!(fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
+    #[test]
+    fn silent_connection_does_not_block_later_launches() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let _guard = acquire(dir.path(), Message::Open, move |m| tx.send(m).unwrap()).unwrap();
+        let _silent = Stream::connect(socket_name(dir.path()).unwrap().0).unwrap();
+        assert!(matches!(acquire(dir.path(), Message::Trigger, |_| {}).unwrap(), Acquired::Delivered));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), Message::Trigger);
     }
 
     #[test]

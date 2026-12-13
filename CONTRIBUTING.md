@@ -82,6 +82,6 @@ assets/render-icons.sh
 1. Bump `version` in the root `Cargo.toml`, run `cargo check` (it updates `Cargo.lock`), commit both.
 2. Tag `vX.Y.Z` and push the tag. `.github/workflows/release.yml` builds all packages,
    writes `SHA256SUMS`, signs `qr-bridge-manifest.json` with the `QB_SIGNING_KEY` secret,
-   and publishes the GitHub release.
+   records build provenance and publishes the GitHub release.
 
 See [SECURITY.md](SECURITY.md) for signing-key handling and rotation.

@@ -77,3 +77,13 @@ cargo run -p qb-release -- verify /path/to/qr-bridge-manifest.json 0.0.0
 ```
 
 It must print `OK` next to your file's name. It fails if the signature or a hash is wrong.
+
+### Build provenance
+
+Releases after 0.1.3 also have build provenance: a signed record, stored by GitHub, that the
+installer was built by this repository's GitHub Actions and from which commit. Check it with the
+[GitHub CLI](https://cli.github.com) (run `gh auth login` first):
+
+```sh
+gh attestation verify qr-bridge-linux-amd64.deb --repo DanonekTM/QR-Bridge
+```

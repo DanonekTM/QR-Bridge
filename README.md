@@ -100,8 +100,8 @@ shasum -a 256 -c --ignore-missing SHA256SUMS
 Get-FileHash .\QR-Bridge-windows-x64.msi -Algorithm SHA256
 ```
 
-This catches damaged downloads. To also check the release signature, see
-[SECURITY.md](SECURITY.md#verifying-a-download).
+This catches damaged downloads. To also check the release signature or
+where the file was built, see [SECURITY.md](SECURITY.md#verifying-a-download).
 
 The macOS build is ad-hoc signed, not notarized: the first time, right-click the app and
 choose **Open**. The Windows MSI is not Authenticode-signed, so SmartScreen may warn.

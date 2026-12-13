@@ -115,6 +115,7 @@ fn body(app: &mut App, ui: &mut egui::Ui) {
         if matches!(app.update, UpdateUi::Idle) && ui.button("Check for Updates").clicked() {
             app.start_update_check();
         }
+        ui.hyperlink_to("View on GitHub", format!("https://github.com/{}", crate::updates::UPDATE_REPO));
     });
     updates_section(app, ui);
     ui.separator();

@@ -234,6 +234,7 @@ fn recording_a_shortcut() {
 fn update_results_are_shown() {
     let mut h = Harness::new();
     h.send(AppEvent::Tray(TrayAction::Settings));
+    assert!(h.shows("View on GitHub"));
     let release_page = updates::release_page_for(updates::UPDATE_REPO, &semver::Version::new(9, 9, 9));
     h.send(AppEvent::Update(Ok(CheckOutcome::Available { version: semver::Version::new(9, 9, 9), release_page })));
     assert!(h.shows("9.9.9 is available."));
